@@ -116,7 +116,7 @@ const worktalkCloud=(()=>{
     if(!ready){ready=true;render()}
     if(user?.id===id){if(modal==='profile')profile();return}
     ++epoch;clearTimeout(timer);running=again=false;deferredSettings=null;
-    stopMedia();closeSheet();accessCode='';review=null;
+    stopMedia();closeSheet();accessCode='';kimi.reset();review=null;
     typing=search='';keyboard=expanded=false;page=tab=0;
     user=next||null;storageKey=id?'worktalk-user-'+id:guestKey;
     db={...defaults,book:[],history:[],...read(storageKey)};
@@ -205,5 +205,20 @@ const worktalkCloud=(()=>{
   function badge(){
     return ready?btn('profile',icon(user?'Cloud':'CircleUserRound',16)+(user?'云端档案':'登录'),'textbtn'):'';
   }
-  return {draw,changed,applyDeferred,badge};
+  async function kimiCall(body,signal){
+    const id=user?.id,stamp=epoch;
+    if(!id)throw Error('login');
+    const {data:{session}}=await client.auth.getSession();
+    if(!session?.access_token||session.user.id!==id||epoch!==stamp)throw Error('login');
+    const response=await fetch(cloudConfig.url+'/functions/v1/worktalk-kimi',{
+      method:'POST',headers:{'Content-Type':'application/json',apikey:cloudConfig.publishableKey,
+        Authorization:'Bearer '+session.access_token},
+      body:JSON.stringify(body),signal,credentials:'omit',cache:'no-store',redirect:'error'
+    });
+    const data=await response.json();
+    if(epoch!==stamp)throw Error('login');
+    if(!response.ok)throw Error(response.status===401?'login':data.error||'access');
+    return data;
+  }
+  return {draw,changed,applyDeferred,badge,kimiCall,signedIn:()=>!!user};
 })();

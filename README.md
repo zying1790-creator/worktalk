@@ -47,6 +47,16 @@
 
 静态站点无需构建。在项目目录运行 `python -m http.server 8080 --bind 127.0.0.1`，打开 <http://127.0.0.1:8080>。GitHub Pages 可从 main 分支根目录发布。编辑 starter.js 修改入门话题和搭配，lessons.js 存放职场案例，voice.js 负责语音回合和动画。运行 `node --test tests.mjs sync-tests.mjs` 检查课堂规则和服务接口。
 
+## Kimi 中国站自由对话
+
+登录 WorkTalk，在「课堂设置」里点「检查余额」。可用余额超过 ¥1 且没有欠费时，点「这节课用 Kimi」。课堂显示「Kimi 对话」。结束课堂、退出账号或刷新网页后需要重新开启。切换到听力跟读时沿用内置材料。
+
+Kimi K3 接收最近最多 8 条课堂对话文字和练习提示，返回英语接话、中文释义和可选的地道搭配。设备负责朗读及语音识别。不要在课堂中透露客户姓名、合同或其他敏感信息。请使用 [Kimi 开放平台](https://platform.kimi.com/) 的中国站 API 余额，会员与 Kimi Code 的额度无法通用。
+
+每次生成前由服务端检查可用余额。余额不高于 ¥1、欠费、余额异常或服务报错时停用并切回内置对话。单轮最多生成 768 个 token，失败不重试。实际扣费按平台结算，已提交的请求即使中断也可能扣费。此保护无法控制其他应用的支出、平台记账延迟或已有的自动充值设置，不能作为硬性消费上限。WorkTalk 不发起充值。
+
+自行部署时，先按上文配置登录与数据库权限。把 `supabase/functions/worktalk-kimi/coach.mjs` 的 `site` 改为你的网站来源。部署同目录的 `index.ts` 和 `coach.mjs` 为 Supabase Edge Function `worktalk-kimi`，保持 JWT 校验开启。在项目的 Edge Functions → Secrets 添加 `WORKTALK_KIMI_KEY`，值填中国站开放平台的独立 API 密钥。密钥不要放入 Git、课堂访问码或聊天中。运行 `node --test tests.mjs sync-tests.mjs kimi-tests.mjs` 可执行不消耗 API 余额的模拟测试。
+
 ## 可选个人对话服务
 
 worker.mjs 是一个独立的 Cloudflare Worker 示例，不由 GitHub Pages 执行。部署时使用自己的账号和兼容 Chat Completions JSON 输出的模型服务。模型提供方可能计费，请先设置用量限制。不要把密钥提交到 Git 或填入网页。

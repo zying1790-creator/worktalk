@@ -5,9 +5,9 @@ function paint(){
     if($('#answer'))$('#answer').value=typing;
   }
 }
-function teacherLine([en,zh,cue,note],talk=true){
+function teacherLine([en,zh,cue,note,fromKimi],talk=true){
   if(note&&s.log.filter(x=>!x.me).slice(-1)[0]?.note&&!conversationHelp.test(s.log.at(-1)?.en||''))note=null;
-  s.log.push({en,zh,t:teacher().id,at:s.seconds,step:s.step,cue,note});
+  s.log.push({en,zh,t:teacher().id,at:s.seconds,step:s.step,cue,note,...(fromKimi?{kimi:true}:{}),...(s.drill?{drill:true}:{})});
   if(note){
     if(!lesson().lines.concat(s.extras).some(a=>a[0]===note[0]))s.extras.push(note);
     remember(note);
@@ -69,22 +69,25 @@ async function reply(text,elapsed=0){
     return;
   }
   let answer;
-  if(deviceModel||accessCode&&db.endpoint){
+  const useKimi=kimi.on;
+  if(useKimi||deviceModel||accessCode&&db.endpoint){
     const req=task=new AbortController();
     thinking=true;render();
-    const alarm=setTimeout(()=>req.abort(),15000);
+    const alarm=setTimeout(()=>req.abort(),useKimi?25000:15000);
     try{
       const correction=!message.help&&(db.feedback===1||canCorrect);
-      const r=deviceModel?await deviceReply(s,t,l,req.signal,correction):
+      const r=useKimi?await kimi.respondTo(s,t,l,req.signal,correction):deviceModel?await deviceReply(s,t,l,req.signal,correction):
         await openReply(s,t,l,accessCode,db.endpoint,req.signal,correction);
       if(task!==req)return;
       answer=[r.en.slice(0,250),r.zh.slice(0,240)];
+      if(useKimi)answer[4]=true;
       if(correction&&r.better&&r.note)message.fix={better:String(r.better),note:String(r.note)};
       if(Array.isArray(r.phrase)&&r.phrase.length===5&&r.phrase.every(v=>typeof v==='string'&&v.trim())&&
         (!l.starter||r.en.toLowerCase().includes(r.phrase[0].toLowerCase()))&&!s.extras.some(a=>a[0]===r.phrase[0]))answer[3]=r.phrase;
-    }catch{
+    }catch(err){
       if(task!==req)return;
-      toast('智能服务未返回有效回复，本轮已使用内置课程。');
+      if(useKimi)kimi.fallback(err);
+      else toast('智能服务未返回有效回复，本轮已使用内置课程。');
     }finally{clearTimeout(alarm);if(task===req){task=null;thinking=false}}
   }
   if(message.fix&&canCorrect){message.show=true;s.lastCorrection=count;toast('有一条表达建议，已放进对话记录。')}
@@ -157,16 +160,19 @@ document.addEventListener('click',ev=>{
       stopMedia();s.quizFirst??=n;s.quizChoice=n;s.revealed=true;db.caption=0;save();render();break;
     case 'choose':case 'again':choose(n);break;
     case 'confirm':finish(false);choose(n);break;
-    case 'device':enableLocal(button);break;
+    case 'kimi-check':kimi.check(button);break;
+    case 'kimi-on':kimi.start();break;
+    case 'kimi-off':kimi.reset();settingSheet();render();break;
+    case 'device':kimi.reset();enableLocal(button);break;
     case 'connect':{
       try{
         const url=new URL($('#endpoint').value);
         if((url.protocol!=='https:'&&!(url.protocol==='http:'&&['localhost','127.0.0.1'].includes(url.hostname)))||url.username||url.password||url.search||url.hash||!$('#access').value.trim())throw Error();
-        releaseLocal();db.endpoint=url.href;accessCode=$('#access').value.trim();save();closeSheet();toast('已启用个人服务，下次回答时连接。');
+        kimi.reset();releaseLocal();db.endpoint=url.href;accessCode=$('#access').value.trim();save();closeSheet();toast('已启用个人服务，下次回答时连接。');
       }catch{$('#endpoint').focus();$('#endpoint').setCustomValidity('请填写 HTTPS 地址及访问码。');$('#endpoint').reportValidity();$('#endpoint').setCustomValidity('')}
       break;
     }
-    case 'disconnect':releaseLocal();accessCode='';db.endpoint='';save();settingSheet();break;
+    case 'disconnect':kimi.reset();releaseLocal();accessCode='';db.endpoint='';save();settingSheet();render();break;
     case 'set':{
       const v=Number(extra);
       if(!['speed','mode','caption','feedback'].includes(arg))break;
@@ -184,7 +190,7 @@ document.addEventListener('click',ev=>{
     case 'preview':speak(intro(lesson(),teacher())[0]);break;
     case 'turn':turnMode=n;try{localStorage.setItem('wt-turn-v2',String(n))}catch{}settingSheet();break;
     case 'resume-talk':moveStep(0);break;
-    case 'help':if(!thinking){begin();teacherLine(supportLine(lesson(),current()))}break;
+    case 'help':if(!thinking){if(kimi.on)reply('I don’t know. Could you give me two options?');else{begin();teacherLine(supportLine(lesson(),current()))}}break;
     case 'drills':openSheet('drills','听一听 · 自选跟读',lesson().lines.map((a,i)=>'<div class="flex sample"><b>'+e(a[0])+'</b>'+btn('practice:'+i,lesson().quiz?.[0]===i?'听力小测':'盲听','textbtn')+'</div>').join(''));break;
     case 'pause':
       if(!active()){toast('开始对话后自动计时。');break}

@@ -331,6 +331,12 @@ input:focus,textarea:focus{box-shadow:0 0 0 2px #8196ff}
 .adaptive details{max-width:760px}
 .adaptive details p{margin:8px 0}
 #testWords{overflow-wrap:anywhere}
+.kimiPanel{background:#f1f7f6;border:1px solid #dfebe8;padding:15px 17px;border-radius:15px;color:#1e544f;margin-top:12px}
+.kimiPanel small{color:#28645b}
+.kimiPanel .flex{justify-content:space-between}
+.kimiPanel #kimi-result:not(:empty){margin:10px 0 3px;font-size:14px;font-weight:600}
+.kimiPanel .row{flex-wrap:wrap}
+.kimiPanel .secondary{background:white}
 .subtitles:has(.english.long){max-height:72%;overflow:auto;scrollbar-width:thin;pointer-events:auto}
 .subtitles:has(.english.long) .english{overflow-wrap:anywhere}
 @media(max-width:540px){.subtitles:has(.english.long) .english{font-size:15px}.subtitles:has(.english.long) .chinese{font-size:12px}}

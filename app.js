@@ -78,12 +78,12 @@ function video(){
   const cue=cueOf(line,l),note=line.note;
   const copy=reading||line.en;
   const sentence=Array.from(copy.matchAll(/[A-Za-z0-9’']+|[^A-Za-z0-9’']+/g),m=>/^[A-Za-z0-9’']/.test(m[0])?'<span data-index="'+m.index+'">'+e(m[0])+'</span>':e(m[0])).join('');
-  const title=s.drill?'听一听':s.step===0?(l.starter?l.track:'随便聊聊'):steps[s.step][1];
+  const title=s.drill?'听一听':kimi.on?'Kimi 对话':s.step===0?(l.starter?l.track:'随便聊聊'):steps[s.step][1];
   const face='<div class="portrait '+t.id+'" role="img" aria-label="'+t.name+' 老师"><div class="actor '+(animated?'animate':'')+'"><div id="lips" data-pose="'+lipFrame+'"></div><div class="eyes"></div></div><b>'+t.name+'</b></div>';
   const tags=btn('pause',icon(active()&&!paused?'Pause':active()?'Play':'Clock3',15)+'<span id="clock">'+displayTime(s.seconds)+'</span>','clock',active()?(paused?'继续课堂':'暂停课堂'):'练习计时')+ib('expand',expanded?'Minimize':'Maximize',expanded?'还原画面':'放大画面','iconbtn',17);
   let foot='';
   if(!hidden&&note)foot='<div class="chalk"><div class="flex"><b>'+e(note[0])+'</b>'+star(note)+'</div>'+(db.caption===0?'<p>'+e(note[1])+'</p>':'')+'</div>';
-  else if(!hidden&&l.starter&&!s.drill){
+  else if(!hidden&&l.starter&&!s.drill&&!line.kimi){
     const pair=choicePair(beginnings[cue[0]][cue[1]+3]);
     foot='<div class="seeds">'+pair.map(([w,z])=>'<span>'+e(w)+(db.caption===0?'<small>'+e(z)+'</small>':'')+'</span>').join('')+'</div>';
   }
@@ -243,6 +243,7 @@ const modeOptions=['自然接话','多等一会儿'];
 function segment(key,opts){return '<div class="segment">'+opts.map(([label,value])=>btn('set:'+key+':'+value,label,db[key]===value?'active':'')).join('')+'</div>'}
 function settingSheet(){
   openSheet('settings','课堂设置',`
+  ${kimi.panel()}
   <label>对话节奏</label><div class="segment">${modeOptions.map((v,i)=>btn('turn:'+i,v,turnMode===i?'active':'')).join('')}</div>
   <p>${turnMode?'停顿约 2.8 秒后接话。适合想词时慢慢说。':'停顿约 1.5 秒后接话。部分电脑可以直接开口打断老师，建议戴耳机。' }说到 um 或 because 会多等一会儿。也可以点「打断老师」。</p>
   <label><input type="checkbox" id="animate" ${animated?'checked':''}> 老师说话时显示口型和眨眼</label>
@@ -261,7 +262,7 @@ function settingSheet(){
   <label for="endpoint">个人服务地址</label><input id="endpoint" placeholder="https://…/coach" value="${e(db.endpoint)}">
   <label for="access">课堂访问码</label><input id="access" type="password" autocomplete="off" placeholder="由个人服务设置">
   <div class="row">${btn('connect','开启智能对话','secondary')}</div></details>
-  <p>${deviceModel?'本机 AI 已开启':accessCode?'智能对话已开启':'当前使用内置情景课程'} · ${btn('profile','本机数据与备份','textbtn')}</p>
+  <p>${kimi.on?'Kimi 已开启':deviceModel?'本机 AI 已开启':accessCode?'智能对话已开启':'当前使用内置情景课程'} · ${btn('profile','本机数据与备份','textbtn')}</p>
   <div class="row">${btn('close','完成','primary')}</div>`);
 }
 function profile(){
@@ -380,7 +381,7 @@ function begin(){
   paused=false;save();
 }
 function finish(show=true){
-  stageDue=false;stopMedia();
+  stageDue=false;stopMedia();kimi.reset();
   if(active()){
     const h={...s,scores:scores(s)};
     db.history.unshift(h);s=blank(lessonToday());paused=false;tab=0;expanded=false;keyboard=false;typing='';save();
@@ -397,6 +398,11 @@ function choose(n){
   tab=page=0;keyboard=false;typing='';render();window.scrollTo(0,0);
 }
 function hint(){
+  if(current().kimi){
+    const m=current();
+    openSheet('hint','接着这个话题聊','<p>'+e(m.en)+'</p><p>'+e(m.zh)+'</p>'+
+      (m.note?expression(m.note,0,true):'')+'<p>说一个词，或者直接问 “Could you give me two options?”</p>');return;
+  }
   if(lesson().starter){
     const m=current(),[i,j]=cueOf(m,lesson());
     const choices=choicePair(beginnings[i][3+j]).map(([en,zh])=>e(en)+' · '+e(zh)).join('　/　');
