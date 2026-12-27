@@ -8,7 +8,7 @@ const ib=(act,key,label,cl='iconbtn',size=19)=>btn(act,icon(key,size),cl,label);
 const displayTime=n=>[Math.floor(n/60),Math.floor(n%60)].map(a=>String(a).padStart(2,'0')).join(':');
 const dateKey=ms=>{const d=new Date(ms);return [d.getFullYear(),d.getMonth()+1,d.getDate()].join('/')};
 const today=()=>dateKey(Date.now());
-const storageKey='worktalk-v1';
+let storageKey='worktalk-v1';
 const defaults={speed:1,mode:0,feedback:0,caption:0,tutor:0,autoSave:false,start:today(),book:[],history:[],session:null,endpoint:''};
 let db={...defaults};
 try{Object.assign(db,JSON.parse(localStorage.getItem(storageKey)||'{}'))}catch{}
@@ -34,14 +34,14 @@ const blind=()=>s.step===1&&!s.revealed;
 function toast(msg){clearTimeout(toastTimer);$('#toast').textContent=msg;$('#toast').classList.add('in');toastTimer=setTimeout(()=>$('#toast').classList.remove('in'),3400)}
 function save(){
   db.session=active()?s:null;
-  try{localStorage.setItem(storageKey,JSON.stringify(db))}catch{toast('浏览器存储空间不足或不可用，请下载备份。')}
+  try{worktalkCloud?.applyDeferred();localStorage.setItem(storageKey,JSON.stringify(db));worktalkCloud?.changed()}catch{toast('浏览器存储空间不足或不可用，请下载备份。')}
 }
 function render(){
   document.body.classList.toggle('expanded',expanded);
   $('#top').innerHTML=`<div class="frame bar">
   <button data-act="nav:0" class="brand"><img src="assets/mark.svg" alt="">WorkTalk</button>
   <nav>${nav.map(([k,v],i)=>btn('nav:'+i,icon(k)+v,page===i?'active':'')).join('')}</nav>
-  <div class="user">${ib('settings','Settings','设置','iconbtn',22)}<span></span><button data-act="profile" aria-label="学习档案"><img src="assets/me.svg" alt="学习档案"></button></div></div>`;
+  <div class="user">${worktalkCloud?.badge()||''}${ib('settings','Settings','设置','iconbtn',22)}<span></span><button data-act="profile" aria-label="学习档案"><img src="assets/me.svg" alt="学习档案"></button></div></div>`;
   $('#page').className='frame';
   $('#page').innerHTML=[room,plan,book,historyPage,report][page]();
   afterRender();
@@ -199,7 +199,8 @@ function settingSheet(){
 }
 function profile(){
   openSheet('profile','学习档案',`<p>练习天数 ${new Set(db.history.map(h=>dateKey(h.started))).size} 天 · 收藏 ${db.book.length} 条 · 课堂 ${db.history.length} 次</p>
-  <h3>换手机或电脑</h3><p>记录保存在此浏览器。请下载备份，再在另一台设备导入。导入将合并生词和已结束的课堂，保留当前设备的设置和未完成课堂。</p>
+  ${worktalkCloud?.draw()||''}
+  <h3>手动备份</h3><p>备份文件可以跨设备导入，导入时会合并生词和已结束的课堂。未登录时，记录只保存在此浏览器。</p>
   <div class="row">${btn('backup',icon('Download',17)+'下载备份','primary')}${btn('restore',icon('Upload',17)+'导入备份','secondary')}</div>
   <p>备份包含对话文字，请妥善保管。未结束的课堂不会导出。</p>
   <h3>关于 WorkTalk</h3><p>照片为生成的虚拟老师形象。默认使用浏览器语音、本地课程和情景对话。录音可能由浏览器的语音服务处理。</p>`);
@@ -210,14 +211,18 @@ function download(data,name,mime){
   link.href=url;link.download=name;document.body.append(link);link.click();link.remove();
   setTimeout(()=>URL.revokeObjectURL(url),45000);
 }
-function importData(data){
+function validateRecords(data){
   const lines=a=>Array.isArray(a)&&a.every(r=>Array.isArray(r)&&r.length>=2&&r.length<=5&&r.every(v=>typeof v==='string'));
   const entry=h=>h&&typeof h==='object'&&Number.isFinite(h.started)&&Number.isFinite(h.seconds)&&Number.isInteger(h.lesson)&&lessons[h.lesson]&&
     Array.isArray(h.log)&&h.log.length&&h.log.every(m=>m&&typeof m.en==='string'&&(!m.zh||typeof m.zh==='string')&&(!m.match||Number.isFinite(m.match))&&(!m.at||Number.isFinite(m.at)))&&
     Array.isArray(h.scores)&&h.scores.length===3&&h.scores.every(v=>v===null||Number.isFinite(v))&&lines(h.studied)&&lines(h.saved)&&Array.isArray(h.stageSeconds)&&h.stageSeconds.length===4&&h.stageSeconds.every(Number.isFinite);
-  if(data.format!=='worktalk-1'||!lines(data.book)||!Array.isArray(data.history)||!data.history.every(entry))throw Error('format');
+  if(!lines(data.book)||!Array.isArray(data.history)||!data.history.every(entry))throw Error('format');
+}
+function importData(data){
+  if(data.format!=='worktalk-1')throw Error('format');
+  validateRecords(data);
   const merged={...db,book:[...new Map([...data.book,...db.book].map(a=>[a[0],a])).values()],history:[...new Map([...data.history,...db.history].map(h=>[h.started,h])).values()].sort((a,b)=>b.started-a.started)};
-  localStorage.setItem(storageKey,JSON.stringify(merged));db=merged;
+  localStorage.setItem(storageKey,JSON.stringify(merged));db=merged;worktalkCloud?.changed();
 }
 $('#restore').onchange=async ev=>{
   const file=ev.target.files[0];if(!file)return;

@@ -1,0 +1,2 @@
+// Public client configuration. Only explicitly enrolled users may access their own data.
+const cloudConfig = {"url":"https://rnsshgkbqvnvtedykjep.supabase.co","publishableKey":"sb_publishable_oPmd1t3pInnxN0yqaY8HxA_R0cRw8Ka"};
