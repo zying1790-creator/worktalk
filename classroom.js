@@ -34,7 +34,7 @@ function speak(text,continueChat=false,t=teacher()){
     if(utterance!==u)return;
     speaking=false;utterance=null;paint();
     if(ev.type==='error')toast('未能朗读，请检查设备上的英语语音包。');
-    if(continueChat&&autoListen&&!paused&&!page&&!sheet.open&&!keyboard&&!stageDue)listen();
+    if(continueChat&&autoListen&&!paused&&!page&&!sheet.open&&!keyboard&&!stageDue&&!(blind()&&lesson().quiz?.[0]===s.line))listen();
   };
   try{synth.speak(u)}catch{u.onerror({type:'error'})}
 }
@@ -101,9 +101,9 @@ function moveStep(i,line=0){
   const voice=autoListen;
   stageDue=false;stopMedia();autoListen=voice&&!keyboard;begin();s.step=i;s.round=0;s.line=line;tab=0;s.revealed=false;
   const l=lesson();
-  if(i===1){const a=l.lines[line];remember(a);teacherLine([a[2],a[3]]);return}
-  if(i===2){teacherLine(l.role[0]);return}
-  if(i===3){teacherLine(['What’s one phrase you’d like to use at work tomorrow?','明天上班时，你最想用今天学到的哪一句？']);return}
+  if(i===1){remember(l.lines[line]);if(line===l.quiz?.[0])s.quizChoice=null;teacherLine(lessonLine(l,s,line));return}
+  if(i===2){teacherLine(roleQuestion(l,s.lesson,0,s.talk??1));return}
+  if(i===3){teacherLine(l.challenge||['What’s one phrase you’d like to use at work tomorrow?','明天上班时，你最想用今天学到的哪一句？']);return}
   if(s.log.length===1){render();speak(current().en,autoListen)}
   else teacherLine(intro(l,teacher()));
 }
@@ -121,9 +121,9 @@ async function reply(text,elapsed=0,long=false){
   const count=s.log.filter(m=>m.me).length;
   const canCorrect=!db.feedback&&(count-(s.lastCorrection??-3)>=3);
   if(s.step===1){
-    const a=l.lines[s.line];
+    const target=lessonLine(l,s,s.line)[0];
     s.revealed=true;
-    if(elapsed){message.match=matchLine(text,a[2]);message.target=a[2]}
+    if(elapsed){message.match=matchLine(text,target);message.target=target}
     else message.zh='可以听原句后用麦克风跟读，键盘输入不评分。';
   }else if(db.feedback!==2)message.fix=advice(text);
   s.log.push(message);s.round++;detect(text);save();
@@ -134,8 +134,8 @@ async function reply(text,elapsed=0,long=false){
   let answer;
   if(long)answer=['Mind if I jump in? What’s the key point you want us to remember?','我插一句可以吗？你最希望大家记住哪一点？'];
   else if(s.step===3){
-    const a=l.lines[(s.round-1)%4];remember(a);
-    answer=s.round%2?['How would you use “'+a[0]+'” in a sentence?', '用 “'+a[0]+'” 造个句子吧。']:['Here’s one way to put it. '+l.lines[(s.round-2)%4][2],l.lines[(s.round-2)%4][3]];
+    const a=l.lines[Math.floor((s.round-1)/2)%l.lines.length];remember(a);
+    answer=s.round%2?['How would you use “'+a[0]+'” in a sentence?', '用 “'+a[0]+'” 造个句子吧。']:['Here’s one way to put it. '+a[2],a[3]];
   }
   if((deviceModel||accessCode&&db.endpoint)&&!long){
     const req=task=new AbortController();
@@ -194,14 +194,28 @@ document.addEventListener('click',ev=>{
   if(!button)return;
   const [op,arg,extra]=button.dataset.act.split(':');
   const n=Number(arg);
+  if(['placement','manual','band'].includes(op)||op.startsWith('test-')){testAction(op,arg,extra);return}
   switch(op){
+    case 'effort':{
+      const h=db.history.find(h=>h.started===review?.started);
+      if(!h)break;
+      h.effort=n;if(!active())s=blank(s.lesson);
+      save();render();summary(h);break;
+    }
+    case 'retry-quiz':
+      if(active()){toast('先结束当前课堂，再开始复听。');break}
+      choose(n);moveStep(1,lesson().quiz[0]);break;
     case 'close':closeSheet();break;
     case 'nav':
       if(page!==n){stopMedia();if(active())paused=true;expanded=false;search='';page=n;render();window.scrollTo(0,0)}break;
     case 'settings':if(hearing){stopVoice();keyboard=!!typing;paint()}settingSheet();break;
     case 'profile':if(hearing){stopVoice();keyboard=!!typing;paint()}profile();break;
-    case 'switch':
-      openSheet('switch','切换场景',lessons.map((l,i)=>`<button data-act="choose:${i}" class="day"><div><b>${l.title}</b><p>${l.en}</p></div>${icon(i===s.lesson?'Check':'ChevronRight',17)}</button>`).join(''));break;
+    case 'switch':switchScene();break;
+    case 'track':switchScene(n);break;
+    case 'example':stopMedia();paint();example();break;
+    case 'quiz':
+      if(!blind()||lesson().quiz?.[0]!==s.line)break;
+      stopMedia();s.quizFirst??=n;s.quizChoice=n;s.revealed=true;db.caption=0;save();render();break;
     case 'choose':case 'again':choose(n);break;
     case 'confirm':finish(false);choose(n);break;
     case 'device':enableLocal(button);break;
@@ -266,7 +280,7 @@ document.addEventListener('click',ev=>{
     case 'doc':
       button.disabled=true;
       wordFile(review).catch(()=>{button.textContent='下载失败，点此重试'}).finally(()=>button.disabled=false);break;
-    case 'backup':download(JSON.stringify({format:'worktalk-1',book:db.book,history:db.history}),'WorkTalk-backup.json','application/json');break;
+    case 'backup':download(JSON.stringify({format:'worktalk-1',book:db.book,history:db.history,placement:db.placement}),'WorkTalk-backup.json','application/json');break;
     case 'restore':$('#restore').click();break;
   }
 });

@@ -15,7 +15,7 @@ const worktalkMerge = (() => {
   function snapshot(state) {
     const {book,history,start} = state;
     const settings=Object.fromEntries(prefs.map(k=>[k,state[k]]));
-    return structuredClone({book,history,start,settings});
+    return structuredClone({book,history,start,settings,...(state.placement?{placement:state.placement}:{})});
   }
   function merge(base, local, remote) {
     const prior=new Set((base?.words||[]));
@@ -31,7 +31,8 @@ const worktalkMerge = (() => {
       const changed=base?.settings&&local.settings[k]!==base.settings[k];
       settings[k]=changed?local.settings[k]:remote.settings?.[k]??local.settings[k];
     }
-    return {book,history,start,settings};
+    const placement=(local.placement?.at||0)>(remote.placement?.at||0)?local.placement:remote.placement;
+    return {book,history,start,settings,...(placement?{placement}:{})};
   }
   function checkpoint(data){return {words:data.book.map(key),settings:data.settings}}
   async function reconcile(store,base,local){

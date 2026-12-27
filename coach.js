@@ -1,7 +1,15 @@
 'use strict';
 const tokens = s => (s.toLowerCase().replace(/[’]/g,"'").match(/[a-z0-9']+/g)||[]).map(w=>w.replace(/^'|'$/g,'')).filter(Boolean);
+// Recognizers often return digits for spoken quantities and percentages.
+const spokenNumbers={2:'two',3:'three',4:'four',18:'eighteen',20:'twenty',30:'thirty',50:'fifty',80:'eighty',90:'ninety',92:'ninety two',96:'ninety six',120:'one hundred and twenty',200:'two hundred',300:'three hundred',500:'five hundred',600:'six hundred',1150:'eleven hundred and fifty',1200:'twelve hundred',1400:'fourteen hundred',2000:'two thousand'};
+function listeningTokens(text){
+  return tokens(text.toLowerCase().replace(/(\d),(?=\d{3}\b)/g,'$1').replace(/%/g,' percent ')
+    .replace(/\$([\d]+)/g,'$1 dollars').replace(/\b\d+\b/g,n=>spokenNumbers[n]||n)
+    .replace(/one thousand (?:and )?two hundred/g,'twelve hundred')
+    .replace(/one thousand (?:one |a )hundred (?:and )?fifty/g,'eleven hundred and fifty'));
+}
 function matchLine(a,b) {
-  const x=tokens(a), y=tokens(b);
+  const x=listeningTokens(a), y=listeningTokens(b);
   const d=Array.from({length:y.length+1},(_,i)=>i);
   x.forEach((word,i)=>{
     let prev=d[0]; d[0]=i+1;
@@ -49,11 +57,16 @@ function advice(text){
 function respond(text,s,t,l){
   const n=s.round-1;
   const prev=s.log.filter(m=>!m.me).at(-1);
-  if(/没听清|再说一遍|repeat that|say (?:that|it) again|pardon|come again/i.test(text))return [prev.en,prev.zh];
+  if(prev&&/没听清|再说一遍|repeat that|say (?:that|it) again|pardon|come again/i.test(text)){
+    s.round=Math.max(0,n);
+    return [prev.en,prev.zh];
+  }
   if(/什么意思|怎么说|what does|what do you mean|how do (i|you) say|help me|i don.t know what to say/i.test(text)){
-    const r=l.lines.find(a=>text.toLowerCase().includes(a[0]))||l.lines[s.line];
+    const r=l.lines.find(a=>text.toLowerCase().includes(a[0].toLowerCase()))||l.lines[s.step===2?n%l.lines.length:s.line];
+    s.round=Math.max(0,n);
     return ['You could say, “'+r[2]+'”',r[3]+' '+r[4]];
   }
+  if(s.step===2&&(l.track||s.talk===2&&s.round<=4))return roleQuestion(l,s.lesson,s.round,s.talk??1);
   let next=s.step===0?l.warm[n]:s.step===2?l.role[n+1]:null;
   if(!next && n%2===0) {
     const line=l.lines[Math.floor(n/2)%l.lines.length];
@@ -84,7 +97,7 @@ function respond(text,s,t,l){
 async function openReply(s,t,l,token,endpoint,signal,correct){
   const context=s.log.slice(-10).map(m=>({role:m.me?'user':'assistant',content:m.en}));
   const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
-    body:JSON.stringify({teacher:t.name,accent:t.lang,topic:l.en,goal:l.goal,phase:steps[s.step][1],focus:l.lines[s.line][0],context,correct}),signal,redirect:'error',credentials:'omit'});
+    body:JSON.stringify({teacher:t.name,accent:t.lang,topic:l.en,goal:l.goal,phase:steps[s.step][1],focus:l.lines[s.line][0],brief:lessonContext(l,s),context,correct}),signal,redirect:'error',credentials:'omit'});
   if(!response.ok)throw Error('coach');
   const r=await response.json();
   if(typeof r.en!=='string'||!r.en.trim()||typeof r.zh!=='string'||!r.zh.trim())throw Error('format');
@@ -112,9 +125,15 @@ async function enableLocal(button){
   }catch{status.textContent='本机模型不可用或加载失败。请检查设备支持情况和网络，或继续用内置课程。'}
   finally{button.disabled=false}
 }
+function lessonContext(l,s){
+  const guidance=['Ask a short question using everyday words, up to 10 words.','Ask for a concrete example or next step.','Challenge an assumption and ask for a trade-off or alternative.'][s.talk??1];
+  if(!l.track||s.step!==2)return guidance;
+  return guidance+' Role-play the person asking these questions: '+l.role.map(q=>q[0]).join(' ')+' Background from the learner’s perspective: '+modelBrief(l)+' Next question: '+roleQuestion(l,s.lesson,s.round,s.talk??1)[0]+' Stay in character and let the learner provide the answers.';
+}
 async function deviceReply(s,t,l,signal,correct){
   const history=s.log.slice(-8).map(m=>(m.me?'Learner':t.name)+': '+m.en).join('\n');
   const prompt=`You are ${t.name}, a warm colleague helping a learner practice spoken ${t.lang==='en-GB'?'British':'American'} English. Scenario: ${l.en}. Respond directly to the learner's last turn, remember details, and ask a single natural and specific follow-up. Speak like a colleague. No markdown, no speaker labels. Use up to 30 words. ${s.step===3?'Review the learner’s most useful phrase.':''}
+${lessonContext(l,s)}
 Return JSON. "en" is your spoken reply. "phrase" is one useful short expression from this exchange, "meaning" is a simple English definition, "example" is a new example using the expression. ${correct?'If a significant mistake needs correction, give a short natural rewrite in better and a short explanation in note. Otherwise leave both empty.':'Leave better and note empty.'}
 Dialogue for context:
 ${history}`;

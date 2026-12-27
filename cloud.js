@@ -12,7 +12,7 @@ const worktalkCloud=(()=>{
   const {snapshot,checkpoint,merge,reconcile,equal}=worktalkMerge;
   const read=(key)=>JSON.parse(localStorage.getItem(key)||'{}');
   const signature=()=>JSON.stringify([db.book,db.history.length,db.history[0]?.started,db.start,
-      db.tutor,db.caption,db.feedback,db.autoSave,db.speed,db.mode]);
+      db.tutor,db.caption,db.feedback,db.autoSave,db.speed,db.mode,db.placement?.at]);
   const message=(msg,bad=false)=>{
     status=msg;error=bad;
     const node=$('#cloud-status');
@@ -25,7 +25,7 @@ const worktalkCloud=(()=>{
       <div class="row">${btn('cloud-login','邮箱登录','primary')}</div>`;
     return `<h3>云端学习档案</h3>
       <p style="overflow-wrap:anywhere">${e(user.email)}</p><p id="cloud-status" style="color:${error?'#b33b42':'inherit'}">${e(status)}</p>
-      <p>自动同步已结束的课程、对话、成绩、生词与课堂偏好。未结束的课堂、录音和 AI 服务配置不上传。</p>
+      <p>自动同步已结束的课程、对话、成绩、生词、难度设置与课堂偏好。未结束的课堂、摸底原话、录音和 AI 服务配置不上传。</p>
       <div class="row">${btn('cloud-sync','立即同步','primary')}${btn('cloud-import','合并本机记录','secondary')}${btn('cloud-out','退出登录','secondary')}</div>`;
   }
   function schedule(time=850){
@@ -39,6 +39,7 @@ const worktalkCloud=(()=>{
   }
   function validCloud(data){
     validateRecords(data);
+    if(data.placement&&!usablePlacement(data.placement))throw Error('placement');
     if(data.start!==undefined&&(!/^\d{4}\/\d{1,2}\/\d{1,2}$/.test(data.start)||!Number.isFinite(Date.parse(data.start))))throw Error('date');
     const options={tutor:[0,1,2],speed:speedValues,mode:[0,1],feedback:[0,1,2],caption:[0,1,2],autoSave:[true,false]};
     if(data.settings&&Object.entries(data.settings).some(([k,v])=>!Object.hasOwn(options,k)||!options[k].includes(v)))throw Error('settings');
@@ -85,12 +86,13 @@ const worktalkCloud=(()=>{
       const after=during?merge(checkpoint(before),now,merged):merged;
       const prefs=active()?{}:after.settings;
       if(active()&&!equal(now.settings,after.settings))deferredSettings={before:snapshot(db).settings,after:after.settings};
-      const next={...db,...prefs,start:after.start,book:after.book,history:after.history,cloudBase:checkpoint(merged),synced:Date.now()};
+      const next={...db,...prefs,placement:after.placement,start:after.start,book:after.book,history:after.history,cloudBase:checkpoint(merged),synced:Date.now()};
       localStorage.setItem(storageKey,JSON.stringify(next));
       const reset=!active()&&(db.tutor!==next.tutor||db.start!==next.start);
       const refresh=!equal(now,after);
       db=next;
       if(reset)s=blank();
+      else if(refresh&&!active()){const a=trainingProfile(db);s.talk=a.talk;s.ear=a.ear}
       lastSignature=signature();
       if(refresh&&!hearing&&!speaking&&!thinking&&!typing&&!$('#find')?.matches(':focus'))render();
       if(modal==='profile')profile();
@@ -122,7 +124,7 @@ const worktalkCloud=(()=>{
     if(user){
       message('等待同步');schedule(0);
       const guest=read(guestKey);
-      if((guest.book?.length||guest.history?.length)&&!db.guestMerged)profile();
+      if((guest.book?.length||guest.history?.length||guest.placement)&&!db.guestMerged)profile();
       else toast('已登录 WorkTalk');
     }else toast('已退出，已切回本机学习档案。');
   }
@@ -166,12 +168,12 @@ const worktalkCloud=(()=>{
     if(op==='cloud-sync'){clearTimeout(timer);sync()}
     if(op==='cloud-import'){
       const guest=read(guestKey);
-      openSheet('migrate','合并本机记录',`<p>将本机访客档案中的 ${guest.history?.length||0} 次已完成课堂和 ${guest.book?.length||0} 条收藏与 ${e(user.email)} 的云端记录合并。请先确认这些都是你自己的内容。原始访客记录仍保留在此设备。</p>
+      openSheet('migrate','合并本机记录',`<p>将本机访客档案中的 ${guest.history?.length||0} 次已完成课堂、${guest.book?.length||0} 条收藏和最新难度设置与 ${e(user.email)} 的云端记录合并。请先确认这些都是你自己的内容。原始访客记录仍保留在此设备。</p>
         <div class="row">${btn('close','取消','secondary')}${btn('cloud-merge','合并并同步','primary')}</div>`);
     }
     if(op==='cloud-merge'&&modal==='migrate'){
       const guest=read(guestKey);
-      importData({format:'worktalk-1',book:guest.book||[],history:guest.history||[]});
+      importData({format:'worktalk-1',book:guest.book||[],history:guest.history||[],placement:guest.placement});
       db.guestMerged=true;
       if(guest.start&&new Date(guest.start)<new Date(db.start))db.start=guest.start;
       save();render();profile();schedule(0);

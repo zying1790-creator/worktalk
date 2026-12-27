@@ -232,3 +232,38 @@ input:focus,textarea:focus{box-shadow:0 0 0 2px #8196ff}
 @media(max-width:770px){.studying .below{order:1}.studying~aside .tutors{order:2}.studying~aside .agenda{order:3}}
 @media(max-width:540px){.mic{width:32%}.toolbar{gap:3px}.toolbar .tool{flex:auto}.line b{font-size:14px}}
 @media(max-width:365px){.toolbar{gap:0}}
+.brief{padding:15px 24px 17px;border-top:1px solid var(--border);background:#f9faff}
+.brief b{font-size:14px;color:#364987}
+.brief p,.brief small{display:block;margin-top:5px}
+.brief>.textbtn{margin-top:9px}
+.answers{display:flex;flex-wrap:wrap;gap:9px;margin-top:10px}
+.answers button{flex:auto;font-size:14px}
+.sample{margin-top:16px;padding-top:12px;border-top:1px solid var(--border)}
+.sample .flex{margin:6px 0;gap:10px}
+.tracks{margin-bottom:10px}
+@media(max-width:640px){
+ .tracks{display:grid;grid-template-columns:1fr 1fr}
+ .brief{padding:13px 14px}.brief b{font-size:13px}.brief p{font-size:13px}
+ .brief .flex{gap:6px;flex-wrap:wrap}
+ .brief .textbtn{font-size:13px}
+ .topic{min-width:0}.topic h1{font-size:20px}
+ .heading{padding:9px 0}.answers button{font-size:13px;padding:6px 8px}
+}
+@media(max-width:450px){.heading:has(.end) .switch span{display:none}}
+@media(max-width:365px){.user{gap:6px}.user>.textbtn svg{display:none}.topic h1{font-size:17px}}
+.levelrow{border-radius:10px;padding:10px 12px;margin:-4px 0 12px;background:#f5f7fd;color:#4a5870;font-size:13px}
+.levelrow .textbtn{font-size:13px}
+.adaptive{padding:22px 28px;margin-bottom:20px}
+.adaptive .row,.bands{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
+.bands b{border-radius:8px;background:#edf1ff;color:#3d57b7;padding:6px 12px;font-size:14px}
+.bands b:last-child{background:#ddf7f2;color:#137860}
+.adaptive details{max-width:760px}
+.adaptive details p{margin:8px 0}
+#testWords{overflow-wrap:anywhere}
+.subtitles:has(.english.long){max-height:72%;overflow:auto;scrollbar-width:thin;pointer-events:auto}
+.subtitles:has(.english.long) .english{overflow-wrap:anywhere}
+@media(max-width:540px){.subtitles:has(.english.long) .english{font-size:15px}.subtitles:has(.english.long) .chinese{font-size:12px}}
+@media(max-width:600px){
+ .adaptive{padding:16px}.bands{gap:6px}.bands b{font-size:13px;padding:6px 8px}
+ .levelrow{margin-top:0}
+}

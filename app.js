@@ -12,7 +12,15 @@ let storageKey='worktalk-v1';
 const defaults={speed:1,mode:0,feedback:0,caption:0,tutor:0,autoSave:false,start:today(),book:[],history:[],session:null,endpoint:''};
 let db={...defaults};
 try{Object.assign(db,JSON.parse(localStorage.getItem(storageKey)||'{}'))}catch{}
-const lessonToday=()=>((Math.round((new Date(today())-new Date(db.start))/86400000)%7)+7)%7;
+const learningSchedule=()=>{
+  const days=Math.round((new Date(today())-new Date(db.start))/86400000);
+  return coursePlan(db,days);
+};
+const lessonToday=()=>learningSchedule().recommended;
+function requestedLesson(){
+  const id=lessons.findIndex(l=>l.slug&&'#'+l.slug===location.hash);
+  return id<0?lessonToday():id;
+}
 const teacher=()=>teachers[db.tutor];
 const tutorOf=id=>teachers.find(t=>t.id===id)||teacher();
 const portrait=(t,cls='avatar')=>`<img class="${cls}" src="assets/${t.id}.jpg" alt="${t.name}">`;
@@ -20,9 +28,10 @@ const nav=[['AudioLines','口语课堂'],['CalendarDays','学习计划'],['BookM
 const speedValues=[.75,1,1.2],speedNames=['慢速','正常','快速'];
 const captions=['双语字幕','英文字幕','关闭字幕'];
 const intro=(l,t)=>l===lessons[0]&&t.id!=='emma'?(t.id==='james'?['Hi there! How’s your morning been?','你好！今天上午过得怎么样？']:['Hey, good to see you! How’s it going?','嗨，见到你真好！最近怎么样？']):l.open;
-function blank(n=lessonToday()){
+function blank(n=requestedLesson()){
   const [en,zh]=intro(lessons[n],teacher());
-  return {lesson:n,started:0,seconds:0,step:0,stageSeconds:[0,0,0,0],line:0,round:0,revealed:false,log:[{en,zh,t:teacher().id,step:0}],studied:[],extras:[],saved:[],done:[]};
+  const {talk,ear}=trainingProfile(db);
+  return {lesson:n,talk,ear,started:0,seconds:0,step:0,stageSeconds:[0,0,0,0],line:0,round:0,revealed:false,log:[{en,zh,t:teacher().id,step:0}],studied:[],extras:[],saved:[],done:[]};
 }
 let s=db.session||blank(),tab=0,page=0,expanded=false,paused=!!s.started,modal='',keyboard=false;
 let speaking=false,hearing=false,thinking=false,autoListen=false,typing='',toastTimer,accessCode='',task=null;
@@ -74,6 +83,34 @@ function video(){
   <div class="subtitles" aria-live="polite"><div class="talking ${speaking?'live':''}">${[6,14,22,12,18,9,4].map(h=>'<i style="height:'+h+'px"></i>').join('')}</div>
   ${thinking?'<div class="waiting">正在思考…</div>':blind()?btn('reveal',icon('Ear',18)+'听完了，查看原文','glass reveal'):hidden?'':`<div lang="en" class="english ${line.en.length>85?'long':''}">${e(line.en)}</div>${db.caption===0?'<div class="chinese">'+e(line.zh)+'</div>':''}`}</div>`;
 }
+function briefing(){
+  const l=lesson();
+  if(!l.track){
+    if(s.step===2&&s.talk===0&&s.round<4)return '<div class="brief"><b>短句提示</b><p>'+e(easyLine(s.lesson,s.round)[0])+'</p></div>';
+    return '';
+  }
+  if(s.step===1){
+    const [line,q,options,answer,why]=l.quiz;
+    if(line!==s.line)return '';
+    if(blind())return `<div class="brief"><b>听力小测 · ${q}</b><div class="answers">${options.map((v,i)=>btn('quiz:'+i,e(v),'secondary')).join('')}</div></div>`;
+    const outcome=s.quizChoice==null?'参考答案':s.quizChoice===answer?'听对了':'再听一次';
+    return `<div class="brief"><b>${outcome} · ${options[answer]}</b><p>${why}</p></div>`;
+  }
+  return `<div class="brief">
+    <div class="flex"><b>${l.track} · 对话对象是${l.audience}</b>${btn('example',icon('BookOpen',15)+'看示范','textbtn')}</div>
+    <p>${l.brief}</p>
+    ${s.step===0?btn('step:2','直接练情景对话'+icon('ArrowRight',14),'textbtn'):s.step===2?'<small>'+(s.talk===0&&s.round<4?'短句提示 · '+e(easyLine(s.lesson,s.round)[0]):s.talk===2?'临场答辩 · 说明你的选择和理由':s.round<4?'第 '+(s.round+1)+' 轮 · 点「回答提示」查看参考句':'试着用 30 秒讲清结论、影响和下一步')+'</small>':''}
+  </div>`;
+}
+function example(){
+  const l=lesson();
+  const lines=l.lines.map((a,i)=>`<div class="sample"><small>${i+1} · ${e(l.role[i][1])}</small>
+    <div class="flex"><div lang="en">${e(a[2])}</div><div class="options">${ib('read:'+encodeURIComponent(a[2]),'Volume2','听示范')}${star(a)}</div></div>
+    <p>${e(a[3])}</p></div>`).join('');
+  openSheet('example',l.title+' · 四轮示范','<p>'+e(l.brief)+'</p>'+lines+
+    (l.extra?'<p>还可以补充节省的费用</p><p>'+e(l.extra)+'</p>':'')+
+    '<div class="row">'+btn('read:'+encodeURIComponent(modelBrief(l)),icon('Volume2',17)+'连起来听','secondary')+btn('close','回课堂练习','primary')+'</div>',true);
+}
 function controls(){
   const label=hearing?'说完了':speaking?'打断老师':thinking?'打断':!active()?'开始对话':paused?'继续练习':'点击说话';
   const side=(act,k,title)=>btn(act,icon(k,22)+'<span>'+title+'</span>','tool');
@@ -84,12 +121,14 @@ function controls(){
   ${side('speed','Gauge',db.speed===1?'正常语速':db.speed+'× 语速')}${side('type',keyboard?'Mic':'Keyboard',keyboard?'语音输入':'键盘输入')}</div>
   ${hearing?'<div class="listening"><span class="dot"></span><span id="draft">'+e(typing||'正在听，你可以慢慢说…')+'</span>'+ib('cancelVoice','X','取消录音')+'</div>':''}
   ${keyboard?'<form id="composer"><input id="answer" aria-label="回答" maxlength="700" placeholder="输入英文回答，按回车发送" autocomplete="off"><button class="primary" aria-label="发送">'+icon('Send',18)+'</button></form>':''}
-  ${active()?`<div class="lessonbar">${panel?'<div class="explain">'+e(lesson().lines[s.line][4])+'</div>':''}
+  ${briefing()}
+  ${active()?`<div class="lessonbar">${panel?'<div class="explain">'+(s.ear===0?'短句练完，试试这句完整表达。<br>'+e(lesson().lines[s.line][2])+'<br>':'')+e(lesson().lines[s.line][4])+'</div>':''}
     <div class="flex"><span>${paused?'计时已暂停':steps[s.step][1]} · <span id="stepTime">${displayTime(s.stageSeconds[s.step])}</span> / ${steps[s.step][2]} 分钟</span>
     ${btn('next',(s.step===3?'结束并总结':s.step===1&&s.line<3?'下一句':'下一环节')+icon('ChevronRight',15),'textbtn')}</div></div>`:''}`;
 }
 function agenda(){
   return `<section class="card agenda"><div class="cardtitle"><h2>今日学习计划</h2><span class="time">${icon('Clock3',15)}35 分钟</span></div>
+  <div class="flex levelrow"><span>${speakingBands[s.talk??1]} · ${hearingBands[s.ear??1]}</span>${btn(db.placement?'manual':'placement',db.placement?'调整难度':'3 分钟摸底','textbtn')}</div>
   <div class="timeline">${steps.map(([k,title,min],i)=>btn('step:'+i,`
   <span class="stepicon">${icon(s.done.includes(i)?'Check':k,20)}</span>
   <b>${title}</b><span>${min} 分钟</span>`,'line c'+i+(s.step===i?' on':''))).join('')}</div>
@@ -119,11 +158,18 @@ function expression(a,i,full=false){
   ${en?`<details ${full?'open':''}><summary>例句与听音提示</summary><div lang="en">${e(en)}</div><p>${e(zh)}</p><p class="note">${e(note)}</p></details>`:''}</article>`;
 }
 function title(main,sub,extra=''){return `<div class="heading pagehead"><div><h1>${main}</h1><p>${e(sub)}</p></div>${extra}</div>`}
+function switchScene(track=trackNames.indexOf(lesson().track||'供应链管理')){
+  const tabs=trackNames.map((name,i)=>btn('track:'+i,name,track===i?'active':'')).join('');
+  const choices=lessons.map((l,i)=>(l.track||'通用职场')===trackNames[track]?
+    `<button data-act="choose:${i}" class="day"><div><b>${l.title}</b><p>${l.goal}</p></div>${icon(i===s.lesson?'Check':'ChevronRight',17)}</button>`:'').join('');
+  openSheet('switch','切换场景','<div class="segment tracks">'+tabs+'</div>'+choices,true);
+}
 function plan(){
-  return title('学习计划','职场英语 · 7 天循环练习，每天 35 分钟')+`
-  <section class="card plan"><div class="planIntro">${steps.map(([k,v,m],i)=>'<div class="c'+i+'"><span class="stepicon">'+icon(k)+'</span><b>'+v+'</b><small>'+m+' 分钟</small></div>').join('')}</div>
-  ${lessons.map((l,i)=>`<button class="day ${i===lessonToday()?'today':''}" data-act="choose:${i}"><span>DAY 0${i+1}</span>
-    <div><b>${l.title}</b> ${i===lessonToday()?'<small>今天</small>':''}<p>${l.goal}</p></div>
+  const schedule=learningSchedule();
+  return title('学习计划','供应链、跨部门汇报和系统项目 · 14 天循环，每天 35 分钟')+`
+  ${adaptationPanel()}<section class="card plan"><div class="planIntro">${steps.map(([k,v,m],i)=>'<div class="c'+i+'"><span class="stepicon">'+icon(k)+'</span><b>'+v+'</b><small>'+m+' 分钟</small></div>').join('')}</div>
+  ${schedule.order.map((i,day)=>`<button class="day ${day===schedule.slot?'today':''}" data-act="choose:${i}"><span>DAY ${String(day+1).padStart(2,'0')}</span>
+    <div><b>${lessons[i].title}</b> ${day===schedule.slot?'<small>今天</small>':''}<p>${lessons[i].track||'通用职场'} · ${lessons[i].goal}</p></div>
     ${db.history.some(h=>h.lesson===i)?'<span class="practiced">已练习</span>':''}${icon('ChevronRight')}</button>`).join('')}</section>`;
 }
 function book(){
@@ -166,8 +212,8 @@ function openSheet(kind,heading,content,wide=false) {
   if(!sheet.open)sheet.showModal();
   sheet.scrollTop=0;
 }
-function closeSheet(){if(modal==="review"||modal==="hint")stopSpeaking();modal="";sheet.close()}
-sheet.addEventListener('cancel',()=>{modal=''});
+function closeSheet(){if(modal==='placement')exitPlacement();if(['review','hint','example'].includes(modal)){stopSpeaking();paint()}modal="";sheet.close()}
+sheet.addEventListener('cancel',()=>{if(modal==='placement')exitPlacement();modal=''});
 sheet.addEventListener('click',ev=>{
   if(ev.target===sheet){const r=sheet.getBoundingClientRect();if(ev.clientX<r.left||ev.clientX>r.right||ev.clientY<r.top||ev.clientY>r.bottom)closeSheet()}
 });
@@ -222,7 +268,8 @@ function importData(data){
   if(data.format!=='worktalk-1')throw Error('format');
   validateRecords(data);
   const merged={...db,book:[...new Map([...data.book,...db.book].map(a=>[a[0],a])).values()],history:[...new Map([...data.history,...db.history].map(h=>[h.started,h])).values()].sort((a,b)=>b.started-a.started)};
-  localStorage.setItem(storageKey,JSON.stringify(merged));db=merged;worktalkCloud?.changed();
+  if(usablePlacement(data.placement)&&data.placement.at>(db.placement?.at||0))merged.placement={at:data.placement.at,talk:data.placement.talk,ear:data.placement.ear};
+  localStorage.setItem(storageKey,JSON.stringify(merged));db=merged;if(!active())s=blank(s.lesson);worktalkCloud?.changed();
 }
 $('#restore').onchange=async ev=>{
   const file=ev.target.files[0];if(!file)return;
@@ -236,15 +283,21 @@ function summaryText(h){
   const missed=readings.slice().sort((a,b)=>a.match-b.match)[0];
   const target=h.studied.find(a=>!used.includes(a))||lessons[h.lesson].lines.find(a=>!used.some(u=>u[0]===a[0]));
   const next=missed&&missed.match<85?'建议再听一次 “'+missed.target+'”，先慢速分段听，再回到正常语速。':target?'下次试着把 “'+target[0]+'” 用到自己的工作中。例如 “'+target[2]+'”':'下次试着关掉字幕，用两句话概括今天的情景。';
-  return ['本次练习 '+displayTime(h.seconds)+'，回答 '+replies.length+' 次，其中语音 '+replies.filter(m=>m.voice).length+' 次，跟读 '+readings.length+' 次。',used.length?'你用到了 '+used.map(a=>'“'+a[0]+'”').join('、')+'。':'本课目标是'+lessons[h.lesson].goal+'。',next];
+  const quiz=lessons[h.lesson].quiz;
+  const result=quiz&&h.quizChoice!=null?'听力小测 · '+(h.quizChoice===quiz[3]?'答对了。':'建议复听。')+quiz[1]+' '+quiz[2][quiz[3]]+'。'+quiz[4]:'';
+  return ['本次练习 '+displayTime(h.seconds)+'，回答 '+replies.length+' 次，其中语音 '+replies.filter(m=>m.voice).length+' 次，跟读 '+readings.length+' 次。',used.length?'你用到了 '+used.map(a=>'“'+a[0]+'”').join('、')+'。':'本课目标是'+lessons[h.lesson].goal+'。',result,next].filter(Boolean);
 }
 function summary(h){
   review=h;
   const l=lessons[h.lesson];
+  const a=trainingProfile(db);
   const words=[...new Map([...h.saved,...h.studied].map(a=>[a[0],a])).values()];
   openSheet('review',l.title+' · 课堂总结',`
   <p>${new Date(h.started).toLocaleString('zh-CN')}</p><div class="row">${btn('doc',icon('Download',17)+'下载 Word 笔记','primary')}${btn('again:'+h.lesson,'再练一次','secondary')}</div>
   <div class="soft">${summaryText(h).map(e).join('<br>')}</div>
+  ${db.history[0]?.started===h.started?`<h3>下一课 · ${speakingBands[a.talk]} / ${hearingBands[a.ear]}</h3>
+    <p>${speakingGoals[a.talk]}${a.weak!==null?' 学习计划里可以优先复听「'+lessons[a.weak].title+'」。':''}</p>
+    ${oralEvidence(h)!==null?'<label>这节课说起来怎么样？</label><div class="segment">'+['吃力','刚好','轻松'].map((v,i)=>btn('effort:'+i,v,h.effort===i?'active':'')).join('')+'</div>':'<p>每课至少两次自由口述、合计 10 个词才会影响口语难度。</p>'}`:''}
   <div class="scores">${scoreNames.map((k,i)=>'<div><b>'+(h.scores[i]??'—')+'</b><small>'+k+'</small></div>').join('')}</div>
   <p>发音参考为跟读文本匹配度。数据不足时不打分。</p>
   ${words.length?'<h3>本次遇到的表达</h3>'+words.map((a,i)=>expression(a,i)).join(''):''}
@@ -271,6 +324,12 @@ async function wordFile(h){
   if(!lines.length)add('建议下次练习的表达');
   for(const [w,meaning,en,zh,note] of lines.length?lines:l.lines.slice(0,1)){
     add(w+'   '+meaning,1);add(en);add(zh);add(note);
+  }
+  if(l.track){
+    add('岗位练习 · '+l.audience,1);add(l.brief);
+    l.role.forEach((q,i)=>{add(q[0]);add(l.lines[i][2]);add(l.lines[i][3]);});
+    if(l.extra)add(l.extra);
+    add('30 秒挑战',1);add(l.challenge[0]);add(l.challenge[1]);
   }
   add('课堂对话与反馈',1);
   for(const m of h.log){
@@ -309,10 +368,14 @@ function choose(n){
     openSheet('choose','切换练习场景','<p>会先保存当前课堂和总结，再进入「'+lessons[n].title+'」。</p><div class="row">'+btn('close','继续当前课堂','secondary')+btn('confirm:'+n,'保存并切换','primary')+'</div>');return;
   }
   stopMedia();closeSheet();if(!active())s=blank(n);
+  if(location.hash)history.replaceState(null,'',location.href.split('#')[0]);
   tab=page=0;keyboard=false;typing='';render();window.scrollTo(0,0);
 }
 function hint(){
-  const l=lesson(),i=s.step===1?s.line:Math.min(3,s.round%4);
+  const l=lesson(),turn=s.round-(s.talk===2?1:0);
+  if(l.track&&s.step===2&&(turn>=4||turn<0)){example();return}
+  const i=s.step===1?s.line:s.step===2?Math.max(0,turn)%4:s.round%4;
   const a=l.lines[i];
-  openSheet('hint','试着这样回答','<p>'+e(steps[s.step][3])+'</p>'+expression(a,i,true)+'<div class="row">'+btn('practice:'+i,'去跟读','secondary')+btn('close','自己试试','primary')+'</div>');
+  const cue=s.step===2&&s.talk===0?'先用短句回答 “'+easyLine(s.lesson,i)[0]+'”':l.track&&s.step===2?l.role[i][1]:steps[s.step][3];
+  openSheet('hint','试着这样回答','<p>'+e(cue)+'</p>'+expression(a,i,true)+'<div class="row">'+btn('practice:'+i,'去跟读','secondary')+btn('close','自己试试','primary')+'</div>');
 }

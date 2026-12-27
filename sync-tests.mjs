@@ -34,3 +34,11 @@ test('an unreachable server never results in a write',async()=>{
  await assert.rejects(reconcile(store,null,make()),/offline/);
  assert.equal(writes,0);
 });
+test('keep the newest placement across devices, even if one has no test',()=>{
+  const a=make(),b=make();
+  a.placement={at:100,talk:0,ear:2};
+  assert.deepEqual(merge(null,b,a).placement,a.placement);
+  b.placement={at:101,talk:1,ear:0};
+  assert.deepEqual(merge(null,b,a).placement,b.placement);
+  assert.deepEqual(merge(null,a,b).placement,b.placement);
+});
