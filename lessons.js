@@ -1,14 +1,14 @@
 'use strict';
 const teachers = [
   {id:'emma',name:'Emma',region:'美式英语',lang:'en-US',style:'耐心引导',pitch:1.06,voice:/jenny|samantha|ava|zira|susan|aria|allison|female/i},
-  {id:'james',name:'James',region:'英式英语',lang:'en-GB',style:'简洁直接',pitch:.91,voice:/ryan|daniel|george|oliver|arthur|thomas|male\b/i},
+  {id:'james',name:'James',region:'英式英语',lang:'en-GB',style:'简洁直接',pitch:.91,voice:/ryan|daniel|george|oliver|arthur|thomas|\bmale\b/i},
   {id:'maya',name:'Maya',region:'美式英语',lang:'en-US',style:'轻松健谈',pitch:.98,voice:/michelle|salli|joanna|siri|nancy|karen|aria|victoria/i}
 ];
 const steps=[
-  ['Coffee','热身闲聊',5,'用一两句话说说近况，再把话题递给对方。'],
-  ['Headphones','听力跟读',10,'先盲听，再看原文，关注重读和连读，最后完整跟读。'],
-  ['MessagesSquare','情景对话',15,'把听到的短语用在自己的工作场景中。'],
-  ['NotebookPen','总结复习',5,'脱离提示再说一遍，回想今天最实用的表达。']
+  ['Coffee','随便聊聊',5,'说一个词也行，先聊聊自己身边的事。'],
+  ['Headphones','多聊一点',10,'从喜欢什么，慢慢聊到时间、地点或原因。'],
+  ['MessagesSquare','换个情境聊',15,'想象遇到一位新朋友，聊聊自己的想法。'],
+  ['NotebookPen','带走一句话',5,'回想今天自己想讲的事，挑一句下次用得上的话。']
 ];
 // Each expression contains the phrase, meaning, model sentence, translation and listening cue.
 const lessons=[

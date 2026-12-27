@@ -42,3 +42,9 @@ test('keep the newest placement across devices, even if one has no test',()=>{
   assert.deepEqual(merge(null,b,a).placement,b.placement);
   assert.deepEqual(merge(null,a,b).placement,b.placement);
 });
+test('the newest difficulty feedback survives remote and local merging',()=>{
+  const local=make([], [9]),remote=make([], [9]);
+  Object.assign(local.history[0],{effort:0,effortAt:200});
+  Object.assign(remote.history[0],{effort:1,effortAt:100});
+  for(const [a,b] of [[local,remote],[remote,local]])assert.equal(merge(null,a,b).history[0].effort,0);
+});

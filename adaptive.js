@@ -46,12 +46,13 @@ const simpleQuestions=[
   ['How big is the gap?','What’s different?','What else should we check?','When can you check the numbers?']
 ];
 const shortTranslations=[["周二可以吗？","周五前要多少件？","余下的什么时候可以发？","你要何时确认？"],["库存还能用多久？","缺多少件？","零件何时到？","你会找谁核实？"],["零件什么时候到？","整单要多花多少钱？","便宜些的方案是什么？","什么时候要批准？"],["指标升了还是降了？","哪里出了问题？","多少个客户？","何时汇报进展？"],["周五前能保证交多少？","余下的呢？","周一确认了吗？","何时给我进展？"],["通过了多少项测试？","哪里出了问题？","现在应该上线吗？","何时复测？"],["差异是多少？","有什么不同？","还要检查什么？","何时核对数字？"]];
-function easyLine(id,i){return easier[id][i].split('|')}
+function easyLine(id,i){if(lessons[id].starter)return lessons[id].lines[i].slice(2,4);return easier[id][i].split('|')}
 function usablePlacement(p){
   return p&&Number.isSafeInteger(p.at)&&p.at>0&&[0,1,2].includes(p.talk)&&[0,1,2].includes(p.ear);
 }
 function oralEvidence(h){
-  const responses=h.log.filter(m=>m.me&&m.voice&&(m.step===0||m.step===2)&&tokens(m.en).length>=3);
+  const responses=h.log.filter(m=>m.me&&m.voice&&!m.drill&&!m.help&&m.match==null&&
+    (m.step===0||m.step===2||m.step===1&&m.drill===false)&&tokens(m.en).length>=3);
   const words=responses.flatMap(m=>tokens(m.en));
   if(responses.length<2||words.length<10)return null;
   const detail=/\b(because|since|if|but|so|until|by|before|after|first|then|while|instead|which|when|however|unless)\b/i;
@@ -89,6 +90,14 @@ function trainingProfile(state){
   return {talk,ear,speechCount,earCount,weak:[...toReview].at(-1)??null,lastMove};
 }
 function coursePlan(state,day){
+  const beginner=starterProgress(state.history);
+  if(beginner.recommended!==undefined)return beginner;
+  const completed=state.history.filter(h=>lessons[h.lesson]?.starter).reduce((d,h)=>Math.max(d,h.started),0);
+  const start=new Date(completed);start.setHours(0,0,0,0);
+  const offset=Math.round((start-new Date(state.start))/86400000);
+  return workPlan({...state,start,history:state.history.filter(h=>h.started>completed)},day-offset);
+}
+function workPlan(state,day){
   const {talk,ear}=trainingProfile(state);
   const path=[courseOrder,[11,10,1,12,7,3,9,0,8,13,2,4,5,6],[10,12,9,13,11,3,7,8,2,1,4,0,5,6]][talk];
   const slot=(day%path.length+path.length)%path.length;
@@ -99,7 +108,7 @@ function coursePlan(state,day){
   for(const h of [...state.history].sort((a,b)=>a.started-b.started)){
     const d=new Date(h.started);d.setHours(0,0,0,0);
     const relative=Math.round((d-start)/86400000)-cycleStart;
-    if(relative<0||relative>slot||fixed.has(relative)||used.has(h.lesson))continue;
+    if(h.lesson>=firstDay||relative<0||relative>slot||fixed.has(relative)||used.has(h.lesson))continue;
     if(!h.log.some(m=>m.me)&&!Number.isInteger(h.quizFirst))continue;
     fixed.set(relative,h.lesson);used.add(h.lesson);
   }
@@ -112,6 +121,7 @@ function coursePlan(state,day){
   return {order,slot,recommended:order[fixed.has(slot)?(slot+1)%order.length:slot],completed:fixed.has(slot)};
 }
 function roleQuestion(l,id,turn,band){
+  if(l.starter)return l.role[turn%4];
   if(band===2&&turn===0)return challenges[id];
   const i=turn-(band===2?1:0);
   if(l.track&&band===0&&i<4)return [simpleQuestions[id-7][i],shortTranslations[id-7][i]];
@@ -155,8 +165,9 @@ function startingBands(choices,spoken){
 }
 
 // Placement responses remain in memory. Save only the two chosen starting bands and date.
-let testRun=null,testMic=null;
+let testRun=null,testMic=null,testTimer;
 function endTestMic(){
+  clearTimeout(testTimer);
   if(!testMic)return;
   const r=testMic;testMic=null;r.onend=r.onresult=r.onerror=null;
   try{r.abort()}catch{}
@@ -214,11 +225,12 @@ function testRecording(){
   if(!Recognition){status.textContent='浏览器不支持语音识别，可跳过口述并自行选档。';return}
   const r=testMic=new Recognition();
   r.lang=teacher().lang;r.continuous=true;r.interimResults=true;
-  mic.textContent='说完了';status.textContent='正在听，请用英语作答。';
+  mic.textContent='停止录音';status.textContent='正在听，停顿后会自动结束录音。';
   a.spoken[i]='';$('#testWords').textContent='…';
   r.onresult=ev=>{
     a.spoken[i]=Array.from(ev.results,item=>item[0].transcript).join(' ').trim();
     $('#testWords').textContent=a.spoken[i];
+    clearTimeout(testTimer);testTimer=setTimeout(()=>{if(testMic===r)done('可以核对识别结果后继续。')},turnDelay(a.spoken[i],1));
   };
   r.onend=()=>done(a.spoken[i]?'可以核对识别结果后继续。':'没有听到回答，可以重试。');
   r.onerror=()=>done('识别失败，请检查麦克风和网络，或跳过口述。');

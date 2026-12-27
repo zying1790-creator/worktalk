@@ -66,12 +66,14 @@ function respond(text,s,t,l){
     s.round=Math.max(0,n);
     return ['You could say, “'+r[2]+'”',r[3]+' '+r[4]];
   }
+  if(s.step===0){
+    const natural=naturalReply(text,s,-1,-1);
+    if(natural)return natural;
+  }
   if(s.step===2&&(l.track||s.talk===2&&s.round<=4))return roleQuestion(l,s.lesson,s.round,s.talk??1);
   let next=s.step===0?l.warm[n]:s.step===2?l.role[n+1]:null;
-  if(!next && n%2===0) {
-    const line=l.lines[Math.floor(n/2)%l.lines.length];
-    next=['Can you try that with “'+line[0]+'”?','试试用 “'+line[0]+'”（'+line[1]+'）来表达。'];
-  }
+  if(!next&&s.step===1)next=l.role[n%l.role.length];
+  if(!next&&s.step===3)next=[['Which part felt familiar?','哪一部分让你觉得熟悉？'],['How would that come up at work?','工作中什么时候会碰到这种情况？'],['What would make that easier?','怎样会让这件事容易一些？']][n%3];
   next=next||followUps[Math.floor(n/2)%followUps.length];
   const replies=[
     [/how (?:about|are) you|what about you|and you|your day/i,["I’m doing well, thanks. Just got out of a team meeting!","我挺好的，谢谢。刚开完团队会议！"]],
@@ -126,15 +128,16 @@ async function enableLocal(button){
   finally{button.disabled=false}
 }
 function lessonContext(l,s){
+  if(l.starter||s.step===0)return 'Chat with a complete beginner. Stay with their topic even if it changes. Accept a word or Chinese as a complete thought. Use a tiny personal reaction, then one easy question. If they are stuck, give two choices, never a test. About every third turn, naturally use one everyday collocation connected to their exact idea. Put only that collocation in the optional phrase field, otherwise leave it empty. Avoid drills, orders to repeat, stock praise and correction in speech. No business or job questions unless they introduce them. At most 14 spoken words. A simple answer is enough.';
   const guidance=['Ask a short question using everyday words, up to 10 words.','Ask for a concrete example or next step.','Challenge an assumption and ask for a trade-off or alternative.'][s.talk??1];
   if(!l.track||s.step!==2)return guidance;
   return guidance+' Role-play the person asking these questions: '+l.role.map(q=>q[0]).join(' ')+' Background from the learner’s perspective: '+modelBrief(l)+' Next question: '+roleQuestion(l,s.lesson,s.round,s.talk??1)[0]+' Stay in character and let the learner provide the answers.';
 }
 async function deviceReply(s,t,l,signal,correct){
   const history=s.log.slice(-8).map(m=>(m.me?'Learner':t.name)+': '+m.en).join('\n');
-  const prompt=`You are ${t.name}, a warm colleague helping a learner practice spoken ${t.lang==='en-GB'?'British':'American'} English. Scenario: ${l.en}. Respond directly to the learner's last turn, remember details, and ask a single natural and specific follow-up. Speak like a colleague. No markdown, no speaker labels. Use up to 30 words. ${s.step===3?'Review the learner’s most useful phrase.':''}
+  const prompt=`You are ${t.name}, a warm conversation partner helping a learner practice spoken ${t.lang==='en-GB'?'British':'American'} English. Topic: ${l.en}. Respond directly to the learner's last turn, remember details, and ask a single natural follow-up. No markdown, no speaker labels. Use up to 25 words.
 ${lessonContext(l,s)}
-Return JSON. "en" is your spoken reply. "phrase" is one useful short expression from this exchange, "meaning" is a simple English definition, "example" is a new example using the expression. ${correct?'If a significant mistake needs correction, give a short natural rewrite in better and a short explanation in note. Otherwise leave both empty.':'Leave better and note empty.'}
+Return JSON. "en" is your spoken reply. "phrase" is an optional short expression used in this reply, "meaning" is a simple English definition, "example" is a new example using the expression. Leave these three strings empty when there is no new phrase. ${correct?'If a significant mistake needs correction, give a short natural rewrite in better and a short explanation in note. Otherwise leave both empty.':'Leave better and note empty.'}
 Dialogue for context:
 ${history}`;
   const keys=['en','phrase','meaning','example','better','note'];

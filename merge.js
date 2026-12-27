@@ -23,7 +23,11 @@ const worktalkMerge = (() => {
     for(const word of prior) if(!current.has(word))incoming.delete(word);
     const added=local.book.filter(a=>!prior.has(key(a))&&!incoming.has(key(a)));
     const book=[...map(added).values(),...incoming.values()];
-    const byDate=new Map([...local.history,...remote.history].map(h=>[h.started,h]));
+    const byDate=new Map(remote.history.map(h=>[h.started,h]));
+    for(const h of local.history){
+      const other=byDate.get(h.started);
+      if(!other||(h.effortAt||0)>(other.effortAt||0))byDate.set(h.started,h);
+    }
     const history=[...byDate.values()].sort((a,b)=>b.started-a.started);
     const start=[local.start,remote.start].filter(Boolean).sort((a,b)=>new Date(a)-new Date(b))[0];
     const settings={};

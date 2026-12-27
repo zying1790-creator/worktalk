@@ -11,7 +11,7 @@ const worktalkCloud=(()=>{
   let status='正在连接…',error=false,lastSignature='';
   const {snapshot,checkpoint,merge,reconcile,equal}=worktalkMerge;
   const read=(key)=>JSON.parse(localStorage.getItem(key)||'{}');
-  const signature=()=>JSON.stringify([db.book,db.history.length,db.history[0]?.started,db.start,
+  const signature=()=>JSON.stringify([db.book,db.history.length,db.history[0]?.started,db.history[0]?.effortAt,db.start,
       db.tutor,db.caption,db.feedback,db.autoSave,db.speed,db.mode,db.placement?.at]);
   const message=(msg,bad=false)=>{
     status=msg;error=bad;
@@ -88,7 +88,8 @@ const worktalkCloud=(()=>{
       if(active()&&!equal(now.settings,after.settings))deferredSettings={before:snapshot(db).settings,after:after.settings};
       const next={...db,...prefs,placement:after.placement,start:after.start,book:after.book,history:after.history,cloudBase:checkpoint(merged),synced:Date.now()};
       localStorage.setItem(storageKey,JSON.stringify(next));
-      const reset=!active()&&(db.tutor!==next.tutor||db.start!==next.start);
+      const reset=!active()&&(db.tutor!==next.tutor||db.start!==next.start||
+        (s.lesson===lessonToday()&&!equal(now.history,after.history)&&!typing));
       const refresh=!equal(now,after);
       db=next;
       if(reset)s=blank();
